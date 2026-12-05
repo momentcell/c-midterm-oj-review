@@ -1,0 +1,7 @@
+# 本地构建与校验脚本不随静态站点发布
+_build/
+__pycache__/
+*.pyc
+*.exe
+.DS_Store
+Thumbs.db

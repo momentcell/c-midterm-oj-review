@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="C 语言程序设计期中上机（OJ 模式）交互式复习工作台：141 道 GCC 实测真题、10 大核心模板与避坑图谱、60 道微技能自测、免安装云端与本机 C 语言在线判题。">
+  <title>C11 OJ — 期中上机交互复习工作台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要内容</a>
+
+  <!-- 52px 极简开发工具顶栏 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button class="brand" id="brand-home" type="button" aria-label="返回冲刺总览">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        </span>
+        <span class="brand-name">C11 OJ</span>
+        <span class="brand-sep" aria-hidden="true">/</span>
+        <span class="brand-sub">期中上机复习</span>
+      </button>
+
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-btn is-active" data-view="dashboard" type="button">
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="nav-btn" data-view="knowledge" type="button">
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          <span>知识与避坑</span>
+        </button>
+        <button class="nav-btn" data-view="problems" type="button">
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          <span>题库与判题</span>
+          <span class="nav-meta tnum" id="nav-prob-count">141</span>
+        </button>
+        <button class="nav-btn" data-view="drills" type="button">
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>微技能自测</span>
+          <span class="nav-meta tnum" id="nav-drill-count">60</span>
+        </button>
+        <button class="nav-btn" data-view="wrongbook" type="button">
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          <span>错题与清单</span>
+          <span class="nav-meta tnum" id="nav-wrong-count">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="cmdk-trigger" id="btn-open-cmdk" type="button" aria-label="快速搜索题目或命令 (Ctrl+K)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="cmdk-placeholder">快速跳转…</span>
+          <kbd class="kbd">Ctrl K</kbd>
+        </button>
+
+        <button class="engine-pill" id="btn-engine-status" type="button" aria-label="切换 C 语言编译运行引擎">
+          <span class="status-dot" id="engine-dot" aria-hidden="true"></span>
+          <span id="engine-label">探测引擎</span>
+        </button>
+
+        <button class="icon-btn" id="btn-backup" type="button" title="备份或导入学习进度" aria-label="备份或导入学习进度">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+
+        <button class="icon-btn" id="btn-theme" type="button" title="切换浅色/深色外观" aria-label="切换浅色或深色外观">
+          <span id="theme-icon-slot" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 模拟上机常驻计时条 -->
+    <div class="exam-bar" id="exam-bar" hidden>
+      <div class="exam-bar-inner">
+        <div class="exam-meta">
+          <span class="dot-live" aria-hidden="true"></span>
+          <span class="exam-label">模拟上机</span>
+          <span class="exam-timer tnum" id="exam-timer">90:00</span>
+        </div>
+        <div class="exam-slots" id="exam-slots" role="group" aria-label="模拟考题目列表"></div>
+        <div class="exam-actions">
+          <button class="btn btn-sm btn-primary" id="btn-exam-finish" type="button">交卷复盘</button>
+          <button class="btn btn-sm btn-ghost" id="btn-exam-exit" type="button">退出</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主内容区 -->
+  <main id="main-content" class="main-shell" tabindex="-1">
+    <section id="view-dashboard" class="view-section is-active" aria-label="冲刺总览"></section>
+    <section id="view-knowledge" class="view-section" aria-label="知识图谱与避坑指南" hidden></section>
+    <section id="view-problems" class="view-section" aria-label="全题库与在线判题" hidden></section>
+    <section id="view-drills" class="view-section" aria-label="交互式自测训练" hidden></section>
+    <section id="view-wrongbook" class="view-section" aria-label="错题本与考前检查清单" hidden></section>
+  </main>
+
+  <!-- Ctrl+K 全局快速命令面板 -->
+  <dialog id="dlg-cmdk" class="cmdk-dialog" aria-label="快速搜索题目、知识点与操作">
+    <div class="cmdk-panel">
+      <div class="cmdk-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="cmdk-input" class="cmdk-input" placeholder="输入题号、题名、实验或命令（例如：P044、鞍点、M05、模拟考）…" autocomplete="off" spellcheck="false" aria-label="搜索命令或题目">
+        <kbd class="kbd">Esc</kbd>
+      </div>
+      <div class="cmdk-results" id="cmdk-results" role="listbox"></div>
+      <div class="cmdk-footer">
+        <span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> 选择</span>
+        <span><kbd class="kbd">Enter</kbd> 跳转</span>
+        <span><kbd class="kbd">Esc</kbd> 关闭</span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 模拟上机配置弹窗 -->
+  <dialog id="dlg-mock-exam" class="modal-dialog" aria-labelledby="dlg-mock-title">
+    <form method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h2 id="dlg-mock-title">开启模拟上机考试</h2>
+        <button class="icon-btn" value="cancel" type="submit" aria-label="关闭弹窗">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">按真实课堂测试结构分层抽题（基础分支、循环数论、多组输入、数组矩阵、字符串与函数指针），支持逐题真机 GCC 判题与倒计时。</p>
+        <div class="form-grid">
+          <label class="field">
+            <span>题目数量</span>
+            <select id="mock-count" name="mock-count">
+              <option value="6">6 题（精简小测）</option>
+              <option value="8" selected>8 题（标准期中 · 推荐）</option>
+              <option value="10">10 题（高强度冲刺）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>考试时长</span>
+            <select id="mock-minutes" name="mock-minutes">
+              <option value="60">60 分钟</option>
+              <option value="90" selected>90 分钟（推荐）</option>
+              <option value="120">120 分钟</option>
+            </select>
+          </label>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="mock-prefer-unmastered" checked>
+          <span>优先抽取尚未掌握与错题本中的题目</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="mock-include-killers" checked>
+          <span>至少包含 2 道高频重考题或低通过率杀手题</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" value="cancel" type="submit">取消</button>
+        <button class="btn btn-primary" id="btn-start-mock-confirm" value="confirm" type="button">立即开考</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 模拟考复盘报告弹窗 -->
+  <dialog id="dlg-exam-report" class="modal-dialog" aria-labelledby="dlg-report-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="dlg-report-title">模拟上机交卷复盘</h2>
+        <button class="icon-btn" id="btn-close-report" type="button" aria-label="关闭弹窗">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="exam-report-body"></div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btn-close-report-ok" type="button">返回工作台</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 编译引擎设置弹窗 -->
+  <dialog id="dlg-engine" class="modal-dialog" aria-labelledby="dlg-engine-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="dlg-engine-title">C 语言编译与判题引擎</h2>
+        <button class="icon-btn" id="btn-close-engine" type="button" aria-label="关闭弹窗">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">内置三层自动容灾判题引擎：同学打开 GitHub Pages 链接即可免安装运行 C11 代码（含 <code>&lt;math.h&gt;</code> 与多组 <code>stdin</code>）。</p>
+        <div class="engine-options" id="engine-options-list">
+          <label class="radio-card">
+            <input type="radio" name="judge-engine" value="auto">
+            <div>
+              <strong>智能自动（推荐）</strong>
+              <p>本机服务在线时毫秒级本地编译；否则自动走云端 Wandbox GCC，波动时自动回退 Godbolt GCC 14.2。</p>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="judge-engine" value="wandbox">
+            <div>
+              <strong>云端 Wandbox GCC（c11 -lm）</strong>
+              <p>免安装跨设备可用，兼容桌面、平板与手机浏览器。</p>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="judge-engine" value="godbolt">
+            <div>
+              <strong>云端 Compiler Explorer GCC 14.2</strong>
+              <p>高可用云端备胎编译器，支持 <code>-O2 -std=c11 -lm</code>。</p>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="judge-engine" value="local">
+            <div>
+              <strong>本机离线 GCC（127.0.0.1）</strong>
+              <p id="local-engine-detail">运行 <code>local_judge/启动本地评测服务.bat</code> 即可离线毫秒级判题。</p>
+            </div>
+          </label>
+        </div>
+        <div class="engine-test-row">
+          <button class="btn btn-sm btn-secondary" id="btn-recheck-local" type="button">重新探测本机服务</button>
+          <span class="muted" id="engine-recheck-msg" aria-live="polite"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btn-close-engine-ok" type="button">完成</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 进度备份与恢复弹窗 -->
+  <dialog id="dlg-backup" class="modal-dialog" aria-labelledby="dlg-backup-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="dlg-backup-title">学习进度备份与同步</h2>
+        <button class="icon-btn" id="btn-close-backup" type="button" aria-label="关闭弹窗">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">所有做题进度、错题本、代码草稿与个人笔记均独立保存在当前浏览器本地，同学间互不干扰；可通过 JSON 在电脑与手机间同步。</p>
+        <div class="backup-actions">
+          <button class="btn btn-primary" id="btn-export-json" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            导出进度备份 (.json)
+          </button>
+          <label class="btn btn-secondary file-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            导入进度备份 (.json)
+            <input type="file" id="input-import-json" accept="application/json,.json" hidden>
+          </label>
+        </div>
+        <hr class="divider">
+        <div class="danger-zone">
+          <div>
+            <strong>清空当前浏览器进度</strong>
+            <p class="muted" style="margin:2px 0 0;">重置掌握标记、错题本、自测记录与代码草稿，操作不可撤销。</p>
+          </div>
+          <button class="btn btn-danger btn-sm" id="btn-reset-progress" type="button">重置全部</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btn-close-backup-ok" type="button">关闭</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script defer src="data/problems.js"></script>
+  <script defer src="data/knowledge.js"></script>
+  <script defer src="data/quizzes.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
