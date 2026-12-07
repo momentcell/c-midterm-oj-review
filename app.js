@@ -46,6 +46,8 @@
     flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
     sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
     snowflake: '<line x1="12" y1="2" x2="12" y2="22"/><line x1="4.93" y1="7" x2="19.07" y2="17"/><line x1="19.07" y1="7" x2="4.93" y2="17"/><polyline points="9 4 12 7 15 4"/><polyline points="9 20 12 17 15 20"/><polyline points="4 10 8 9 7 5"/><polyline points="20 14 16 15 17 19"/>',
+    volumeOn: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    volumeOff: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
     fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>'
   };
 
@@ -61,6 +63,7 @@
       enginePref: 'auto',
       ideSplitPct: 47,
       xmasFx: true,
+      soundFx: true,
       mastered: {},
       acSolved: {},
       wrong: {},
@@ -1613,14 +1616,16 @@
     const btnReplayXmas = document.getElementById('btn-replay-xmas');
     if (btnReplayXmas && window.C_XMAS_FX) {
       btnReplayXmas.addEventListener('click', () => {
+        window.C_XMAS_FX.unlockAudio();
         const acTotal = Object.keys(state.acSolved).filter((id) => state.acSolved[id] && probById[id]).length;
-        window.C_XMAS_FX.celebrate({ problemId: p.id, title: p.title, acTotal: Math.max(1, acTotal) });
+        window.C_XMAS_FX.celebrate({ problemId: p.id, title: p.title, acTotal: Math.max(1, acTotal), sound: state.soundFx !== false });
       });
     }
   }
 
   async function triggerRun(p, forceMode) {
     if (ui.isRunning) return;
+    if (state.soundFx !== false && window.C_XMAS_FX) window.C_XMAS_FX.unlockAudio();
     const ta = document.getElementById('code-editor');
     const code = ta ? ta.value : (state.drafts[p.id] || '');
     if (!code.trim()) { toast('请先编写 C 代码'); return; }
@@ -1651,8 +1656,9 @@
       renderExamBar();
       if (state.xmasFx !== false && window.C_XMAS_FX) {
         const acTotal = Object.keys(state.acSolved).filter((id) => state.acSolved[id] && probById[id]).length;
-        window.C_XMAS_FX.celebrate({ problemId: p.id, title: p.title, acTotal });
+        window.C_XMAS_FX.celebrate({ problemId: p.id, title: p.title, acTotal, sound: state.soundFx !== false });
       } else {
+        if (state.soundFx !== false && window.C_XMAS_FX) window.C_XMAS_FX.playChime();
         toast('Accepted — 样例输出完全通过');
       }
     }
@@ -2036,7 +2042,7 @@
       { kind: 'action', id: 'act-mock', icon: 'clock', title: '开启模拟上机考试（分层抽题 + 倒计时）', meta: '动作', run: () => openMockModal() },
       { kind: 'action', id: 'act-pitfalls', icon: 'alert', title: '查看 24 个高频 OJ 避坑对照卡', meta: '动作', run: () => { ui.knowledgeTab = 'pitfalls'; switchView('knowledge'); } },
       { kind: 'action', id: 'act-theme', icon: 'moon', title: '切换浅色 / 深色外观主题', meta: '外观', run: () => toggleTheme() },
-      { kind: 'action', id: 'act-xmas', icon: 'snowflake', title: '预览圣诞节 AC 3D 粒子圣诞树特效', meta: '特效', run: () => { if (window.C_XMAS_FX) window.C_XMAS_FX.celebrate({ preview: true }); } },
+      { kind: 'action', id: 'act-xmas', icon: 'snowflake', title: '预览圣诞节 AC 3D 粒子圣诞树特效', meta: '特效', run: () => { if (window.C_XMAS_FX) { window.C_XMAS_FX.unlockAudio(); window.C_XMAS_FX.celebrate({ preview: true, sound: state.soundFx !== false }); } } },
       { kind: 'action', id: 'act-wrong', icon: 'zap', title: '专刷自测错题本', meta: '自测', run: () => { ui.drillFilter = { type: 'ALL', module: 'ALL', mode: 'wrong' }; ui.drillIndex = 0; switchView('drills'); } }
     ];
     const mods = KNOW.modules.map((m) => ({
@@ -2255,10 +2261,38 @@
         syncXmasToggleBtn();
         if (state.xmasFx) {
           toast('圣诞 AC 粒子特效已开启');
-          if (window.C_XMAS_FX) window.C_XMAS_FX.celebrate({ preview: true });
+          if (window.C_XMAS_FX) {
+            window.C_XMAS_FX.unlockAudio();
+            window.C_XMAS_FX.celebrate({ preview: true, sound: state.soundFx !== false });
+          }
         } else {
           if (window.C_XMAS_FX) window.C_XMAS_FX.dismiss();
           toast('圣诞 AC 粒子特效已关闭');
+        }
+      });
+    }
+
+    function syncSoundToggleBtn() {
+      const btn = document.getElementById('btn-sound-toggle');
+      const slot = document.getElementById('sound-icon-slot');
+      if (!btn || !slot) return;
+      const on = state.soundFx !== false;
+      btn.setAttribute('aria-pressed', String(on));
+      btn.title = on ? 'AC 清脆音效：已开启（点击静音）' : 'AC 清脆音效：已静音（点击开启）';
+      slot.innerHTML = svg(on ? 'volumeOn' : 'volumeOff', 15, '');
+    }
+    syncSoundToggleBtn();
+    const soundBtn = document.getElementById('btn-sound-toggle');
+    if (soundBtn) {
+      soundBtn.addEventListener('click', () => {
+        state.soundFx = state.soundFx === false;
+        saveState();
+        syncSoundToggleBtn();
+        if (state.soundFx) {
+          if (window.C_XMAS_FX) { window.C_XMAS_FX.unlockAudio(); window.C_XMAS_FX.playChime(); }
+          toast('AC 清脆音效已开启');
+        } else {
+          toast('AC 音效已静音');
         }
       });
     }

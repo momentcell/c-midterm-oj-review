@@ -9,6 +9,77 @@
 
   const TAU = Math.PI * 2;
   let activeRun = null;
+  let audioCtx = null;
+
+  function getAudioCtx() {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    if (!audioCtx) {
+      try { audioCtx = new Ctor(); } catch { return null; }
+    }
+    return audioCtx;
+  }
+
+  function unlockAudio() {
+    const ctx = getAudioCtx();
+    if (ctx && ctx.state === 'suspended') {
+      try { ctx.resume(); } catch {}
+    }
+  }
+
+  /* 清脆八音盒 / 水晶风铃 4 连音 + 高音泛音星芒（纯 Web Audio 合成，零外部音频文件） */
+  function playChime() {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      try { ctx.resume(); } catch {}
+    }
+    const now = ctx.currentTime + 0.015;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.15, now);
+    master.connect(ctx.destination);
+
+    // C-major winter celesta sparkle: G5 -> C6 -> E6 -> G6 (+ soft C7 overtone shimmer)
+    const notes = [
+      { f: 783.99, t: 0.00, dur: 0.36, vol: 0.68 },
+      { f: 1046.50, t: 0.08, dur: 0.40, vol: 0.78 },
+      { f: 1318.51, t: 0.16, dur: 0.46, vol: 0.85 },
+      { f: 1567.98, t: 0.25, dur: 0.72, vol: 1.00 },
+      { f: 2093.00, t: 0.33, dur: 0.60, vol: 0.42 }
+    ];
+
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      const start = now + n.t;
+      const end = start + n.dur;
+
+      // Fundamental pure sine tone
+      const osc1 = ctx.createOscillator();
+      const g1 = ctx.createGain();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(n.f, start);
+      g1.gain.setValueAtTime(0.0001, start);
+      g1.gain.linearRampToValueAtTime(n.vol, start + 0.005);
+      g1.gain.exponentialRampToValueAtTime(0.0001, end);
+      osc1.connect(g1);
+      g1.connect(master);
+      osc1.start(start);
+      osc1.stop(end + 0.02);
+
+      // Crisp metallic/crystal 2x bell harmonic with faster decay
+      const osc2 = ctx.createOscillator();
+      const g2 = ctx.createGain();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(n.f * 2, start);
+      g2.gain.setValueAtTime(0.0001, start);
+      g2.gain.linearRampToValueAtTime(n.vol * 0.24, start + 0.004);
+      g2.gain.exponentialRampToValueAtTime(0.0001, start + n.dur * 0.48);
+      osc2.connect(g2);
+      g2.connect(master);
+      osc2.start(start);
+      osc2.stop(start + n.dur * 0.52);
+    }
+  }
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -56,6 +127,7 @@
   function celebrate(opts) {
     const cfg = opts || {};
     dismiss();
+    if (cfg.sound !== false) playChime();
 
     const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -476,5 +548,5 @@
     requestAnimationFrame(() => root.classList.add('is-visible'));
   }
 
-  window.C_XMAS_FX = { celebrate, dismiss };
+  window.C_XMAS_FX = { celebrate, dismiss, playChime, unlockAudio };
 })();
