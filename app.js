@@ -45,6 +45,7 @@
     moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
     flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
     sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+    snowflake: '<line x1="12" y1="2" x2="12" y2="22"/><line x1="4.93" y1="7" x2="19.07" y2="17"/><line x1="19.07" y1="7" x2="4.93" y2="17"/><polyline points="9 4 12 7 15 4"/><polyline points="9 20 12 17 15 20"/><polyline points="4 10 8 9 7 5"/><polyline points="20 14 16 15 17 19"/>',
     fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>'
   };
 
@@ -59,6 +60,7 @@
       theme: null,
       enginePref: 'auto',
       ideSplitPct: 47,
+      xmasFx: true,
       mastered: {},
       acSolved: {},
       wrong: {},
@@ -1324,21 +1326,159 @@
       state.drafts[p.id] = ta.value;
       saveState();
     });
+    function replaceEditorText(text, repStart, repEnd, caretStart, caretEnd) {
+      ta.focus();
+      ta.setSelectionRange(repStart, repEnd);
+      let ok = false;
+      try {
+        ok = document.execCommand('insertText', false, text);
+      } catch {}
+      if (!ok) {
+        ta.setRangeText(text, repStart, repEnd, 'end');
+      }
+      ta.setSelectionRange(caretStart, caretEnd == null ? caretStart : caretEnd);
+      state.drafts[p.id] = ta.value;
+      saveState();
+      syncEditor();
+    }
+
+    const PAIRS = { '{': '}', '(': ')', '[': ']', '"': '"', "'": "'" };
+    const CLOSERS = new Set(['}', ')', ']', '"', "'"]);
+
     ta.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
         triggerRun(p);
         return;
       }
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const val = ta.value;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+
+      // 1) Smart Enter: inherit previous-line indent, deepen after '{' or case/default, expand '{|}' into 3 lines
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+        const lineBefore = val.slice(lineStart, start);
+        const baseIndent = (lineBefore.match(/^[ \t]*/) || [''])[0];
+        const trimmedBefore = lineBefore.trimEnd();
+        const charAfter = val[end] || '';
+
+        if (trimmedBefore.endsWith('{') && charAfter === '}') {
+          const inner = baseIndent + '    ';
+          const ins = '\n' + inner + '\n' + baseIndent;
+          replaceEditorText(ins, start, end, start + 1 + inner.length);
+        } else if (trimmedBefore.endsWith('{') || /^(?:case\b[^:]*|default)\s*:$/.test(trimmedBefore.trim())) {
+          const ins = '\n' + baseIndent + '    ';
+          replaceEditorText(ins, start, end, start + ins.length);
+        } else {
+          const ins = '\n' + baseIndent;
+          replaceEditorText(ins, start, end, start + ins.length);
+        }
+        return;
+      }
+
+      // 2) Tab & Shift+Tab (single-line and multi-line block indent/outdent)
       if (e.key === 'Tab') {
         e.preventDefault();
-        const start = ta.selectionStart;
-        const end = ta.selectionEnd;
-        ta.value = ta.value.slice(0, start) + '    ' + ta.value.slice(end);
-        ta.selectionStart = ta.selectionEnd = start + 4;
-        state.drafts[p.id] = ta.value;
-        saveState();
-        syncEditor();
+        const hasMultiLine = start !== end && val.slice(start, end).includes('\n');
+        if (!e.shiftKey && !hasMultiLine) {
+          replaceEditorText('    ', start, end, start + 4);
+          return;
+        }
+        const blockStart = val.lastIndexOf('\n', start - 1) + 1;
+        const nextNl = val.indexOf('\n', end);
+        const blockEnd = nextNl === -1 ? val.length : nextNl;
+        const lines = val.slice(blockStart, blockEnd).split('\n');
+
+        if (!e.shiftKey) {
+          const indented = lines.map((ln) => '    ' + ln).join('\n');
+          replaceEditorText(indented, blockStart, blockEnd, start + 4, end + lines.length * 4);
+        } else {
+          let firstRemoved = 0;
+          let totalRemoved = 0;
+          const outdented = lines.map((ln, idx) => {
+            const m = ln.match(/^(?: {1,4}|\t)/);
+            const rem = m ? m[0].length : 0;
+            if (idx === 0) firstRemoved = rem;
+            totalRemoved += rem;
+            return ln.slice(rem);
+          }).join('\n');
+          if (totalRemoved > 0) {
+            const newStart = Math.max(blockStart, start - firstRemoved);
+            const newEnd = Math.max(newStart, end - totalRemoved);
+            replaceEditorText(outdented, blockStart, blockEnd, newStart, newEnd);
+          }
+        }
+        return;
+      }
+
+      // 3) Smart '}' auto-dedent when typed on an indented whitespace-only line
+      if (e.key === '}' && start === end) {
+        const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+        const lineBefore = val.slice(lineStart, start);
+        if (/^[ \t]+$/.test(lineBefore)) {
+          const m = lineBefore.match(/(?: {1,4}|\t)$/);
+          if (m) {
+            e.preventDefault();
+            const dedented = lineBefore.slice(0, lineBefore.length - m[0].length);
+            if (val[start] === '}') {
+              replaceEditorText(dedented, lineStart, start, lineStart + dedented.length + 1);
+            } else {
+              replaceEditorText(dedented + '}', lineStart, start, lineStart + dedented.length + 1);
+            }
+            return;
+          }
+        }
+      }
+
+      // 4) Skip over already-present closing char
+      if (CLOSERS.has(e.key) && start === end && val[start] === e.key) {
+        e.preventDefault();
+        ta.setSelectionRange(start + 1, start + 1);
+        return;
+      }
+
+      // 5) Gentle auto-close pairs for brackets & quotes
+      if (Object.prototype.hasOwnProperty.call(PAIRS, e.key)) {
+        const close = PAIRS[e.key];
+        if (start !== end) {
+          e.preventDefault();
+          const selected = val.slice(start, end);
+          replaceEditorText(e.key + selected + close, start, end, start + 1, end + 1);
+          return;
+        }
+        const prev = start > 0 ? val[start - 1] : '';
+        const next = val[start] || '';
+        const isQuote = e.key === '"' || e.key === "'";
+        const okNext = next === '' || /[\s)\]},;:]/.test(next);
+        const okPrev = !isQuote || (prev !== '\\' && !/[A-Za-z0-9_]/.test(prev));
+        if (okNext && okPrev) {
+          e.preventDefault();
+          replaceEditorText(e.key + close, start, end, start + 1);
+          return;
+        }
+      }
+
+      // 6) Smart Backspace: delete empty pair or snap back 4-space indent stop
+      if (e.key === 'Backspace' && start === end && start > 0) {
+        const prev = val[start - 1];
+        const next = val[start] || '';
+        if (PAIRS[prev] && PAIRS[prev] === next) {
+          e.preventDefault();
+          replaceEditorText('', start - 1, start + 1, start - 1);
+          return;
+        }
+        const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+        const lineBefore = val.slice(lineStart, start);
+        if (lineBefore.length >= 2 && /^ +$/.test(lineBefore)) {
+          const step = ((lineBefore.length - 1) % 4) + 1;
+          e.preventDefault();
+          replaceEditorText('', start - step, start, start - step);
+          return;
+        }
       }
     });
 
@@ -1470,6 +1610,13 @@
         renderProblemIDE(p);
       });
     }
+    const btnReplayXmas = document.getElementById('btn-replay-xmas');
+    if (btnReplayXmas && window.C_XMAS_FX) {
+      btnReplayXmas.addEventListener('click', () => {
+        const acTotal = Object.keys(state.acSolved).filter((id) => state.acSolved[id] && probById[id]).length;
+        window.C_XMAS_FX.celebrate({ problemId: p.id, title: p.title, acTotal: Math.max(1, acTotal) });
+      });
+    }
   }
 
   async function triggerRun(p, forceMode) {
@@ -1502,7 +1649,12 @@
       saveState();
       updateNavBadges();
       renderExamBar();
-      toast('Accepted — 样例输出完全通过');
+      if (state.xmasFx !== false && window.C_XMAS_FX) {
+        const acTotal = Object.keys(state.acSolved).filter((id) => state.acSolved[id] && probById[id]).length;
+        window.C_XMAS_FX.celebrate({ problemId: p.id, title: p.title, acTotal });
+      } else {
+        toast('Accepted — 样例输出完全通过');
+      }
     }
 
     if (runBtn) {
@@ -1540,6 +1692,7 @@
         <span style="display:inline-flex;align-items:center;gap:10px;font-size:12px;">
           ${res.engineName ? `<span>${esc(res.engineName)}</span>` : ''}
           ${res.elapsedMs != null ? `<span class="tnum">${res.elapsedMs} ms</span>` : ''}
+          ${res.verdict === 'AC' ? `<button class="btn btn-xs btn-secondary" id="btn-replay-xmas" type="button" title="重放圣诞树 AC 粒子特效">${svg('snowflake', 12)}圣诞特效</button>` : ''}
           ${res.verdict === 'AC' && !state.mastered[p.id] ? `<button class="btn btn-xs btn-primary" id="btn-ac-mark-mastered" type="button">标为已掌握</button>` : ''}
         </span>
       </div>
@@ -1883,6 +2036,7 @@
       { kind: 'action', id: 'act-mock', icon: 'clock', title: '开启模拟上机考试（分层抽题 + 倒计时）', meta: '动作', run: () => openMockModal() },
       { kind: 'action', id: 'act-pitfalls', icon: 'alert', title: '查看 24 个高频 OJ 避坑对照卡', meta: '动作', run: () => { ui.knowledgeTab = 'pitfalls'; switchView('knowledge'); } },
       { kind: 'action', id: 'act-theme', icon: 'moon', title: '切换浅色 / 深色外观主题', meta: '外观', run: () => toggleTheme() },
+      { kind: 'action', id: 'act-xmas', icon: 'snowflake', title: '预览圣诞节 AC 3D 粒子圣诞树特效', meta: '特效', run: () => { if (window.C_XMAS_FX) window.C_XMAS_FX.celebrate({ preview: true }); } },
       { kind: 'action', id: 'act-wrong', icon: 'zap', title: '专刷自测错题本', meta: '自测', run: () => { ui.drillFilter = { type: 'ALL', module: 'ALL', mode: 'wrong' }; ui.drillIndex = 0; switchView('drills'); } }
     ];
     const mods = KNOW.modules.map((m) => ({
@@ -2083,6 +2237,31 @@
     });
     document.getElementById('btn-theme').addEventListener('click', toggleTheme);
     document.getElementById('btn-open-cmdk').addEventListener('click', openCmdk);
+
+    function syncXmasToggleBtn() {
+      const btn = document.getElementById('btn-xmas-toggle');
+      if (!btn) return;
+      const on = state.xmasFx !== false;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      btn.title = on ? '圣诞 AC 粒子特效：已开启（点击关闭）' : '圣诞 AC 粒子特效：已关闭（点击开启）';
+    }
+    syncXmasToggleBtn();
+    const xmasBtn = document.getElementById('btn-xmas-toggle');
+    if (xmasBtn) {
+      xmasBtn.addEventListener('click', () => {
+        state.xmasFx = state.xmasFx === false;
+        saveState();
+        syncXmasToggleBtn();
+        if (state.xmasFx) {
+          toast('圣诞 AC 粒子特效已开启');
+          if (window.C_XMAS_FX) window.C_XMAS_FX.celebrate({ preview: true });
+        } else {
+          if (window.C_XMAS_FX) window.C_XMAS_FX.dismiss();
+          toast('圣诞 AC 粒子特效已关闭');
+        }
+      });
+    }
 
     document.querySelectorAll('dialog').forEach((dlg) => {
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
