@@ -197,27 +197,41 @@
         </button>
       </div>
       <div class="modal-body">
-        <p class="muted">内置三层自动容灾判题引擎：同学打开 GitHub Pages 链接即可免安装运行 C11 代码（含 <code>&lt;math.h&gt;</code> 与多组 <code>stdin</code>）。</p>
+        <p class="muted">内置<strong>五层自动容灾判题引擎</strong>：优先使用本机 / 极速云端真机 GCC；若校园网受限或完全断网，自动无缝切换至<strong>浏览器内置离线 C 引擎（零网络依赖）</strong>。</p>
         <div class="engine-options" id="engine-options-list">
           <label class="radio-card">
             <input type="radio" name="judge-engine" value="auto">
             <div>
               <strong>智能自动（推荐）</strong>
-              <p>本机服务在线时毫秒级本地编译；否则自动走云端 Wandbox GCC，波动时自动回退 Godbolt GCC 14.2。</p>
+              <p>本机 GCC → 云端 Judge0 GCC（最快·带 2s 防死循环）→ Godbolt GCC 14.2 → Wandbox → 浏览器内置离线引擎。</p>
             </div>
           </label>
           <label class="radio-card">
-            <input type="radio" name="judge-engine" value="wandbox">
+            <input type="radio" name="judge-engine" value="judge0">
             <div>
-              <strong>云端 Wandbox GCC（c11 -lm）</strong>
-              <p>免安装跨设备可用，兼容桌面、平板与手机浏览器。</p>
+              <strong>云端 Judge0 CE GCC（推荐 · 约 1 秒）</strong>
+              <p>真机 GCC + 2 秒服务端防死循环 TLE 判定，支持中文注释与 <code>&lt;math.h&gt;</code>。</p>
             </div>
           </label>
           <label class="radio-card">
             <input type="radio" name="judge-engine" value="godbolt">
             <div>
-              <strong>云端 Compiler Explorer GCC 14.2</strong>
-              <p>高可用云端备胎编译器，支持 <code>-O2 -std=c11 -lm</code>。</p>
+              <strong>云端 Compiler Explorer GCC 14.2（约 1 秒）</strong>
+              <p>高可用云端 GCC 14.2，支持 <code>-O2 -std=c11 -lm</code>。</p>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="judge-engine" value="wandbox">
+            <div>
+              <strong>云端 Wandbox GCC（备选）</strong>
+              <p>老牌免费 GCC 沙盒，高峰期响应略慢（约 5～8 秒）。</p>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="judge-engine" value="browser">
+            <div>
+              <strong>浏览器内置离线 C 引擎（JSCPP · 零网络）</strong>
+              <p>完全在你的浏览器本地运行，校园网断网/无代理也能 10ms 跑通大部分基础～进阶 C 题目。</p>
             </div>
           </label>
           <label class="radio-card">

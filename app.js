@@ -267,12 +267,21 @@
     } else if (state.enginePref === 'local' && !ui.localBase) {
       dot.classList.add('is-off');
       lbl.textContent = '本机离线';
+    } else if (state.enginePref === 'browser') {
+      dot.classList.add('is-local');
+      lbl.textContent = '内置离线引擎';
+    } else if (state.enginePref === 'judge0') {
+      dot.classList.add('is-cloud');
+      lbl.textContent = 'Judge0 GCC';
     } else if (state.enginePref === 'godbolt') {
       dot.classList.add('is-cloud');
       lbl.textContent = 'Godbolt GCC';
+    } else if (state.enginePref === 'wandbox') {
+      dot.classList.add('is-cloud');
+      lbl.textContent = 'Wandbox GCC';
     } else {
       dot.classList.add('is-cloud');
-      lbl.textContent = '云端 GCC';
+      lbl.textContent = '云端 / 离线就绪';
     }
   }
 
@@ -338,23 +347,302 @@
     return data;
   }
 
+  function b64EncodeUtf8(str) {
+    const bytes = new TextEncoder().encode(String(str || ''));
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function b64DecodeUtf8(b64) {
+    if (!b64) return '';
+    const bin = atob(String(b64).replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  }
+
+  function formatEngineErr(e) {
+    if (!e) return '未知错误';
+    if (e.name === 'AbortError' || /abort/i.test(String(e.message || e))) {
+      return '请求超时（网络较慢或代码可能死循环）';
+    }
+    return e.message || String(e);
+  }
+
+  async function runViaJudge0(code, stdin, expected, mode) {
+    const t0 = performance.now();
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 11000);
+    const runStdin = stdin && !stdin.endsWith('\n') ? stdin + '\n' : stdin;
+    let res;
+    try {
+      res = await fetch('https://ce.judge0.com/submissions/?base64_encoded=true&wait=true', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          source_code: b64EncodeUtf8(code),
+          language_id: 50,
+          stdin: b64EncodeUtf8(runStdin),
+          cpu_time_limit: 2,
+          wall_time_limit: 5
+        })
+      });
+    } finally {
+      clearTimeout(tid);
+    }
+    if (!res.ok) throw new Error('Judge0 HTTP ' + res.status);
+    const data = await res.json();
+    const elapsedMs = Math.round(performance.now() - t0);
+    const stId = data.status && data.status.id;
+    const compileLog = stripAnsi(b64DecodeUtf8(data.compile_output)).trim();
+    const actual = b64DecodeUtf8(data.stdout);
+    const errOut = b64DecodeUtf8(data.stderr);
+
+    if (stId === 6) {
+      return { verdict: 'CE', compileLog: compileLog || '编译失败', elapsedMs, engineName: '云端 Judge0 GCC' };
+    }
+    if (stId === 5) {
+      return { verdict: 'TLE', compileLog, stderr: '程序运行超过 2 秒（请检查是否存在死循环或缺少 EOF 终止条件）。', elapsedMs, engineName: '云端 Judge0 GCC' };
+    }
+    if (stId && stId !== 3) {
+      const desc = (data.status && data.status.description) || ('状态 ' + stId);
+      return {
+        verdict: 'RE',
+        compileLog,
+        stdout: actual,
+        stderr: errOut || ('程序运行异常：' + desc),
+        elapsedMs,
+        engineName: '云端 Judge0 GCC'
+      };
+    }
+    const judged = judgeOutputClient(actual, expected, mode);
+    return { verdict: judged.verdict, diff: judged.diff, compileLog, stdout: actual, stderr: errOut, elapsedMs, engineName: '云端 Judge0 GCC' };
+  }
+
+  let jscppLoadPromise = null;
+  function ensureJSCPP() {
+    if (window.JSCPP) return Promise.resolve(window.JSCPP);
+    if (jscppLoadPromise) return jscppLoadPromise;
+    jscppLoadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/JSCPP.es5.min.js';
+      s.async = true;
+      s.onload = () => (window.JSCPP ? resolve(window.JSCPP) : reject(new Error('JSCPP 初始化失败')));
+      s.onerror = () => reject(new Error('无法加载 vendor/JSCPP.es5.min.js'));
+      document.head.appendChild(s);
+    });
+    return jscppLoadPromise;
+  }
+
+  function adaptCForJSCPP(src) {
+    let s = String(src || '');
+    s = s.replace(/\bint\s+main\s*\(\s*void\s*\)/g, 'int main()');
+    return s;
+  }
+
+  function createC11StdioInclude(JSCPP, stdinStr) {
+    const origLoad = JSCPP.includes && JSCPP.includes.cstdio && JSCPP.includes.cstdio.load;
+    return {
+      load: function (rt) {
+        if (origLoad) {
+          const realReg = rt.regFunc;
+          rt.regFunc = function (f, type, name) {
+            if (name === 'scanf' || name === 'sscanf' || name === 'getchar') return;
+            return realReg.apply(this, arguments);
+          };
+          try { origLoad(rt); } finally { rt.regFunc = realReg; }
+        }
+        // Ensure EOF constant is defined
+        try { rt.defVar('EOF', rt.intTypeLiteral, rt.val(rt.intTypeLiteral, -1, true)); } catch {}
+
+        const stateIn = { buf: String(stdinStr || ''), pos: 0 };
+        const charPtr = rt.normalPointerType(rt.charTypeLiteral);
+
+        function assignTarget(ptr, rawVal, isChar) {
+          if (!ptr) return false;
+          if (rt.isNormalPointerType(ptr)) {
+            const tt = ptr.t.targetType;
+            const v = isChar
+              ? rt.val(tt, typeof rawVal === 'string' ? rawVal.charCodeAt(0) : rawVal, true)
+              : rt.val(tt, rawVal, true);
+            ptr.v.target.v = v.v;
+            return true;
+          }
+          if (rt.isArrayType(ptr) && typeof rawVal === 'string') {
+            const arr = ptr.v.target;
+            const len = Math.min(rawVal.length, arr.length - 1);
+            for (let k = 0; k < len; k++) arr[k].v = rawVal.charCodeAt(k);
+            if (len < arr.length) arr[len].v = 0;
+            return true;
+          }
+          return false;
+        }
+
+        function parseScanf(srcObj, fmt, args) {
+          let matched = 0;
+          let fi = 0;
+          let argIdx = 0;
+          const skipWs = () => {
+            while (srcObj.pos < srcObj.buf.length && /\s/.test(srcObj.buf[srcObj.pos])) srcObj.pos++;
+          };
+
+          while (fi < fmt.length) {
+            if (/\s/.test(fmt[fi])) {
+              skipWs();
+              while (fi < fmt.length && /\s/.test(fmt[fi])) fi++;
+              continue;
+            }
+            if (fmt[fi] !== '%') {
+              if (srcObj.pos >= srcObj.buf.length) return matched === 0 ? -1 : matched;
+              if (srcObj.buf[srcObj.pos] !== fmt[fi]) return matched;
+              srcObj.pos++;
+              fi++;
+              continue;
+            }
+            fi++; // skip '%'
+            if (fmt[fi] === '%') {
+              if (srcObj.pos < srcObj.buf.length && srcObj.buf[srcObj.pos] === '%') { srcObj.pos++; fi++; continue; }
+              return matched;
+            }
+            // Optional length modifiers: l, ll, h, L
+            while (fi < fmt.length && (fmt[fi] === 'l' || fmt[fi] === 'h' || fmt[fi] === 'L')) fi++;
+            const spec = fmt[fi++];
+            if (!spec) break;
+            const target = args[argIdx++];
+
+            if (spec === 'c') {
+              if (srcObj.pos >= srcObj.buf.length) return matched === 0 ? -1 : matched;
+              const ch = srcObj.buf[srcObj.pos++];
+              assignTarget(target, ch, true);
+              matched++;
+              continue;
+            }
+
+            skipWs();
+            if (srcObj.pos >= srcObj.buf.length) return matched === 0 ? -1 : matched;
+            const rest = srcObj.buf.slice(srcObj.pos);
+
+            if (spec === 'd' || spec === 'i' || spec === 'u') {
+              const m = rest.match(/^[+-]?\d+/);
+              if (!m) return matched;
+              srcObj.pos += m[0].length;
+              assignTarget(target, parseInt(m[0], 10), false);
+              matched++;
+            } else if (spec === 'x' || spec === 'X') {
+              const m = rest.match(/^(?:0[xX])?[0-9a-fA-F]+/);
+              if (!m) return matched;
+              srcObj.pos += m[0].length;
+              assignTarget(target, parseInt(m[0], 16), false);
+              matched++;
+            } else if (spec === 'o') {
+              const m = rest.match(/^[0-7]+/);
+              if (!m) return matched;
+              srcObj.pos += m[0].length;
+              assignTarget(target, parseInt(m[0], 8), false);
+              matched++;
+            } else if (spec === 'f' || spec === 'e' || spec === 'g' || spec === 'E' || spec === 'G') {
+              const m = rest.match(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
+              if (!m) return matched;
+              srcObj.pos += m[0].length;
+              assignTarget(target, parseFloat(m[0]), false);
+              matched++;
+            } else if (spec === 's') {
+              const m = rest.match(/^\S+/);
+              if (!m) return matched;
+              srcObj.pos += m[0].length;
+              assignTarget(target, m[0], false);
+              matched++;
+            } else {
+              return matched;
+            }
+          }
+          return matched;
+        }
+
+        rt.regFunc(function (rt2, _this, fmtArg) {
+          const fmt = rt2.getStringFromCharArray(fmtArg);
+          const extra = Array.prototype.slice.call(arguments, 3);
+          const cnt = parseScanf(stateIn, fmt, extra);
+          return rt2.val(rt2.intTypeLiteral, cnt, true);
+        }, 'global', 'scanf', [charPtr, '?'], rt.intTypeLiteral);
+
+        rt.regFunc(function (rt2, _this, strArg, fmtArg) {
+          const src = { buf: rt2.getStringFromCharArray(strArg), pos: 0 };
+          const fmt = rt2.getStringFromCharArray(fmtArg);
+          const extra = Array.prototype.slice.call(arguments, 4);
+          const cnt = parseScanf(src, fmt, extra);
+          return rt2.val(rt2.intTypeLiteral, cnt, true);
+        }, 'global', 'sscanf', [charPtr, charPtr, '?'], rt.intTypeLiteral);
+
+        rt.regFunc(function (rt2) {
+          if (stateIn.pos >= stateIn.buf.length) return rt2.val(rt2.intTypeLiteral, -1, true);
+          return rt2.val(rt2.intTypeLiteral, stateIn.buf.charCodeAt(stateIn.pos++), true);
+        }, 'global', 'getchar', [], rt.intTypeLiteral);
+      }
+    };
+  }
+
+  async function runViaBrowserJSCPP(code, stdin, expected, mode) {
+    const JSCPP = await ensureJSCPP();
+    const t0 = performance.now();
+    let actual = '';
+    const runStdin = stdin && !stdin.endsWith('\n') ? stdin + '\n' : (stdin || '');
+    try {
+      const prepared = adaptCForJSCPP(code)
+        // JSCPP printf formats %lld/%llu/%lf via standard %d/%u/%f
+        .replace(/%(\d*\.?\d*)ll([du])/g, '%$1$2')
+        .replace(/%(\d*\.?\d*)l([feg])/g, '%$1$2');
+      const customStdio = createC11StdioInclude(JSCPP, runStdin);
+      const exitCode = JSCPP.run(prepared, runStdin, {
+        stdio: { write: (s) => { actual += s; } },
+        includes: { 'stdio.h': customStdio, cstdio: customStdio },
+        unsigned_overflow: 'warn',
+        maxTimeout: 2500
+      });
+      const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+      if (exitCode && exitCode !== 0) {
+        return { verdict: 'RE', exitCode, stdout: actual, stderr: '程序返回非零退出码 ' + exitCode, elapsedMs, engineName: '浏览器内置离线 C 引擎 (JSCPP)' };
+      }
+      const judged = judgeOutputClient(actual, expected, mode);
+      return { verdict: judged.verdict, diff: judged.diff, stdout: actual, stderr: '', elapsedMs, engineName: '浏览器内置离线 C 引擎 (JSCPP)' };
+    } catch (e) {
+      const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+      const msg = e && e.message ? e.message : String(e);
+      if (/timeout|time limit/i.test(msg)) {
+        return { verdict: 'TLE', stderr: '浏览器离线引擎运行超过 2.5 秒（请检查死循环或缺少 EOF 终止判断）。', elapsedMs, engineName: '浏览器内置离线 C 引擎 (JSCPP)' };
+      }
+      return {
+        verdict: 'CE',
+        compileLog: msg + '\n（提示：当前为浏览器内置离线精简解释器，部分 C11 高级特性如 fgets/sscanf 建议联网使用云端 GCC 或启动本机 local_judge。）',
+        elapsedMs,
+        engineName: '浏览器内置离线 C 引擎 (JSCPP)'
+      };
+    }
+  }
+
   async function runViaWandbox(code, stdin, expected, mode) {
     const t0 = performance.now();
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 16000);
-    const res = await fetch('https://wandbox.org/api/compile.json', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        code,
-        compiler: 'gcc-head-c',
-        'compiler-option-raw': '-lm',
-        options: 'warning,c11',
-        stdin: stdin && !stdin.endsWith('\n') ? stdin + '\n' : stdin
-      })
-    });
-    clearTimeout(tid);
+    const tid = setTimeout(() => ctrl.abort(), 14000);
+    let res;
+    try {
+      res = await fetch('https://wandbox.org/api/compile.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          code,
+          compiler: 'gcc-head-c',
+          'compiler-option-raw': '-lm',
+          options: 'warning,c11',
+          stdin: stdin && !stdin.endsWith('\n') ? stdin + '\n' : stdin
+        })
+      });
+    } finally {
+      clearTimeout(tid);
+    }
     if (!res.ok) throw new Error('Wandbox HTTP ' + res.status);
     const data = await res.json();
     const elapsedMs = Math.round(performance.now() - t0);
@@ -389,22 +677,26 @@
   async function runViaGodbolt(code, stdin, expected, mode) {
     const t0 = performance.now();
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 18000);
-    const res = await fetch('https://godbolt.org/api/compiler/cg142/compile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        source: code,
-        options: {
-          userArguments: '-O2 -Wall -std=c11 -lm',
-          executeParameters: { args: [], stdin: stdin && !stdin.endsWith('\n') ? stdin + '\n' : stdin },
-          compilerOptions: { executorRequest: true },
-          filters: { execute: true }
-        }
-      })
-    });
-    clearTimeout(tid);
+    const tid = setTimeout(() => ctrl.abort(), 11000);
+    let res;
+    try {
+      res = await fetch('https://godbolt.org/api/compiler/cg142/compile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          source: code,
+          options: {
+            userArguments: '-O2 -Wall -std=c11 -lm',
+            executeParameters: { args: [], stdin: stdin && !stdin.endsWith('\n') ? stdin + '\n' : stdin },
+            compilerOptions: { executorRequest: true },
+            filters: { execute: true }
+          }
+        })
+      });
+    } finally {
+      clearTimeout(tid);
+    }
     if (!res.ok) throw new Error('Godbolt HTTP ' + res.status);
     const data = await res.json();
     const elapsedMs = Math.round(performance.now() - t0);
@@ -430,29 +722,35 @@
     if (state.enginePref === 'local') {
       if (!ui.localBase) await probeLocalJudge();
       if (!ui.localBase) {
-        return { verdict: 'ERR', stderr: '未检测到本地判题服务。请运行 local_judge/启动本地评测服务.bat，或切换引擎为“智能自动”。' };
+        return { verdict: 'ERR', stderr: '未检测到本地判题服务。请运行 local_judge/启动本地评测服务.bat，或切换引擎为“智能自动”/“浏览器内置离线引擎”。' };
       }
       order.push('local');
-    } else if (state.enginePref === 'wandbox') {
-      order.push('wandbox', 'godbolt');
+    } else if (state.enginePref === 'browser') {
+      order.push('browser');
+    } else if (state.enginePref === 'judge0') {
+      order.push('judge0', 'godbolt', 'browser');
     } else if (state.enginePref === 'godbolt') {
-      order.push('godbolt', 'wandbox');
+      order.push('godbolt', 'judge0', 'browser');
+    } else if (state.enginePref === 'wandbox') {
+      order.push('wandbox', 'judge0', 'godbolt', 'browser');
     } else {
       if (ui.localBase) order.push('local');
-      order.push('wandbox', 'godbolt');
+      order.push('judge0', 'godbolt', 'wandbox', 'browser');
     }
     const errors = [];
     for (const eng of order) {
       try {
         if (eng === 'local') return await runViaLocal(code, stdin, expected, mode);
-        if (eng === 'wandbox') return await runViaWandbox(code, stdin, expected, mode);
+        if (eng === 'judge0') return await runViaJudge0(code, stdin, expected, mode);
         if (eng === 'godbolt') return await runViaGodbolt(code, stdin, expected, mode);
+        if (eng === 'wandbox') return await runViaWandbox(code, stdin, expected, mode);
+        if (eng === 'browser') return await runViaBrowserJSCPP(code, stdin, expected, mode);
       } catch (e) {
-        errors.push(eng + ': ' + (e && e.message ? e.message : String(e)));
+        errors.push(eng + ': ' + formatEngineErr(e));
         if (eng === 'local') { ui.localBase = null; updateEngineBadge(); }
       }
     }
-    return { verdict: 'ERR', stderr: '编译引擎暂不可达：' + errors.join(' | ') + '\n可复制代码至本地 IDE，或启动 local_judge 离线服务。' };
+    return { verdict: 'ERR', stderr: '所有编译引擎均不可用：\n' + errors.join('\n') + '\n提示：可在右上角切换到「浏览器内置离线 C 引擎」或运行 local_judge 离线服务。' };
   }
 
   /* ===================== 骨架代码 ===================== */
